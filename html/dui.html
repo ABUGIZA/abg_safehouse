@@ -1,0 +1,165 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8">
+<style>
+  html, body { margin: 0; width: 1024px; height: 1024px; background: #000; overflow: hidden; }
+  canvas { position: absolute; left: 0; top: 0; }
+</style>
+</head>
+<body>
+<!-- Drawn onto the texture "abg_dui": the amber display in the keyboard niche and the screens of the secret room.
+     Regions (pixels) must match DUI in source/mats.py. -->
+<canvas id="c" width="1024" height="1024"></canvas>
+<script>
+const R = { display: [0, 0, 640, 192], mon1: [0, 224, 512, 512], mon2: [512, 224, 1024, 512], mon3: [0, 544, 512, 832], rack: [512, 544, 768, 1024], aux: [768, 544, 1024, 832] };
+const cv = document.getElementById('c'), g = cv.getContext('2d');
+const rnd = (a, b) => a + Math.random() * (b - a);
+
+// ------------------------------------------------------------------ amber dot-matrix display
+const GW = 96, GH = 28, small = document.createElement('canvas');
+small.width = GW; small.height = GH;
+const sg = small.getContext('2d', { willReadFrequently: true });
+let disp = { mode: 'idle', text: '', until: 0 };
+
+function dispText(now) {
+  const blink = Math.floor(now / 450) % 2 === 0;
+  switch (disp.mode) {
+    case 'ready': return ['ENTER CODE', '#ffb02e', blink ? '_' : ''];
+    case 'typing': return [disp.text, '#ffb02e', blink ? '_' : ''];
+    case 'checking': return ['.'.repeat(1 + Math.floor(now / 150) % 4), '#ffb02e', ''];
+    case 'granted': return ['GRANTED', '#58ff8a', ''];
+    case 'denied': return ['DENIED', '#ff4a36', ''];
+    case 'locked': { const s = Math.max(0, Math.ceil((disp.until - now) / 1000)); return ['WAIT ' + s, '#ff4a36', '']; }
+    default: return ['LOCKED', '#a86f18', ''];
+  }
+}
+
+function drawDisplay(now) {
+  if ((disp.mode === 'denied' || disp.mode === 'locked') && now > disp.until) disp = { mode: 'ready', text: '', until: 0 };
+  const [x0, y0, x1, y1] = R.display, w = x1 - x0, h = y1 - y0;
+  const [text, colour, cursor] = dispText(now);
+  sg.fillStyle = '#000'; sg.fillRect(0, 0, GW, GH);
+  sg.fillStyle = '#fff'; sg.font = 'bold 13px Consolas, "Courier New", monospace'; sg.textBaseline = 'middle';
+  const full = text + cursor, tw = sg.measureText(text + (cursor ? '_' : '')).width;
+  sg.fillText(full, Math.max(1, Math.round((GW - tw) / 2)), GH / 2 + 1);
+  const px = sg.getImageData(0, 0, GW, GH).data;
+  g.fillStyle = '#120a02'; g.fillRect(x0, y0, w, h);
+  const pitch = w / GW, r = pitch * 0.36, oy = (h - GH * pitch) / 2;
+  g.shadowColor = colour; g.shadowBlur = 6;
+  for (let j = 0; j < GH; j++) for (let i = 0; i < GW; i++) {
+    const on = px[(j * GW + i) * 4] > 100;
+    if (!on) continue;
+    g.fillStyle = colour;
+    g.beginPath(); g.arc(x0 + (i + 0.5) * pitch, y0 + oy + (j + 0.5) * pitch, r, 0, 6.2832); g.fill();
+  }
+  g.shadowBlur = 0;
+  g.fillStyle = 'rgba(255,176,46,0.07)';
+  for (let j = 0; j < GH; j++) for (let i = 0; i < GW; i++) {
+    if (px[(j * GW + i) * 4] > 100) continue;
+    g.beginPath(); g.arc(x0 + (i + 0.5) * pitch, y0 + oy + (j + 0.5) * pitch, r, 0, 6.2832); g.fill();
+  }
+}
+
+// ------------------------------------------------------------------ monitors
+const HEX = '0123456789abcdef';
+const WORDS = ['relay', 'handshake ok', 'tunnel up', 'rotating key', 'ping 41ms', 'sync', 'node drop', 'retry', 'auth pass', 'packet', 'trace', 'route via', 'cache hit', 'uplink'];
+const log = [];
+function logLine() {
+  let s = ''; for (let i = 0; i < 4; i++) s += HEX[Math.floor(Math.random() * 16)];
+  s += '  ' + WORDS[Math.floor(Math.random() * WORDS.length)] + '  ';
+  for (let i = 0; i < 18; i++) s += HEX[Math.floor(Math.random() * 16)];
+  log.push({ s, c: Math.random() < 0.12 ? '#ffb347' : (Math.random() < 0.5 ? '#5cff9a' : '#39c877') });
+  if (log.length > 13) log.shift();
+}
+for (let i = 0; i < 13; i++) logLine();
+
+function frame(x0, y0, x1, y1, title, bg) {
+  g.fillStyle = bg || '#060a0e'; g.fillRect(x0, y0, x1 - x0, y1 - y0);
+  g.fillStyle = '#16212b'; g.fillRect(x0, y0, x1 - x0, 24);
+  g.fillStyle = '#9fb4c0'; g.font = '14px Consolas, monospace'; g.textBaseline = 'middle'; g.fillText(title, x0 + 10, y0 + 13);
+}
+
+function drawMon1(now) {
+  const [x0, y0, x1, y1] = R.mon1;
+  frame(x0, y0, x1, y1, 'root@safehouse:~# tail -f /var/log/relay');
+  g.font = '15px Consolas, monospace';
+  log.forEach((l, i) => { g.fillStyle = l.c; g.fillText(l.s, x0 + 10, y0 + 42 + i * 18.5); });
+  if (Math.floor(now / 400) % 2) { g.fillStyle = '#5cff9a'; g.fillRect(x0 + 10, y1 - 12, 9, 3); }
+}
+
+const nodes = Array.from({ length: 15 }, () => ({ x: rnd(30, 480), y: rnd(46, 262), p: rnd(0, 6.28) }));
+const links = []; nodes.forEach((a, i) => { for (let k = 0; k < 2; k++) links.push([i, Math.floor(Math.random() * nodes.length)]); });
+function drawMon2(now) {
+  const [x0, y0, x1, y1] = R.mon2;
+  frame(x0, y0, x1, y1, 'NET MAP  //  SANDY SHORES', '#050b12');
+  g.strokeStyle = '#143a52'; g.lineWidth = 1;
+  links.forEach(([a, b]) => { g.beginPath(); g.moveTo(x0 + nodes[a].x, y0 + nodes[a].y); g.lineTo(x0 + nodes[b].x, y0 + nodes[b].y); g.stroke(); });
+  const t = now / 1000;
+  links.forEach(([a, b], i) => { const f = (t * 0.35 + i * 0.13) % 1; g.fillStyle = '#7fe0ff';
+    g.fillRect(x0 + nodes[a].x + (nodes[b].x - nodes[a].x) * f - 1.5, y0 + nodes[a].y + (nodes[b].y - nodes[a].y) * f - 1.5, 3, 3); });
+  nodes.forEach((n, i) => { const k = 0.5 + 0.5 * Math.sin(t * 2 + n.p); g.strokeStyle = i === 3 ? '#ff5a46' : '#6ecbff'; g.lineWidth = 2;
+    g.beginPath(); g.arc(x0 + n.x, y0 + n.y, 4 + 3 * k, 0, 6.2832); g.stroke(); });
+}
+
+function drawMon3(now) {
+  const [x0, y0, x1, y1] = R.mon3;
+  frame(x0, y0, x1, y1, 'CAM FEEDS', '#07090a');
+  const d = new Date();
+  const stamp = [d.getHours(), d.getMinutes(), d.getSeconds()].map(v => String(v).padStart(2, '0')).join(':');
+  for (let i = 0; i < 4; i++) {
+    const cx = x0 + 8 + (i % 2) * 252, cy = y0 + 32 + Math.floor(i / 2) * 126;
+    g.fillStyle = '#14191b'; g.fillRect(cx, cy, 244, 118);
+    g.fillStyle = '#20282b'; g.beginPath(); g.moveTo(cx, cy + 118); g.lineTo(cx + 90 + i * 20, cy + 52); g.lineTo(cx + 150 + i * 14, cy + 52); g.lineTo(cx + 244, cy + 118); g.fill();
+    g.fillStyle = '#2a3437'; g.fillRect(cx + 90 + i * 20, cy + 22, 60, 30);
+    for (let k = 0; k < 26; k++) { g.fillStyle = 'rgba(255,255,255,' + (0.03 + Math.random() * 0.05) + ')'; g.fillRect(cx + Math.random() * 240, cy + Math.random() * 114, 3, 2); }
+    g.fillStyle = 'rgba(255,255,255,0.05)'; g.fillRect(cx, cy + ((now / 12 + i * 31) % 118), 244, 2);
+    g.fillStyle = '#ffc266'; g.font = '13px Consolas, monospace'; g.fillText('CAM 0' + (i + 1) + '  ' + stamp, cx + 6, cy + 10);
+    if (Math.floor(now / 600) % 2) { g.fillStyle = '#ff3b30'; g.beginPath(); g.arc(cx + 232, cy + 10, 4, 0, 6.2832); g.fill(); }
+  }
+}
+
+const leds = Array.from({ length: 200 }, () => ({ on: Math.random() < 0.7, c: Math.random() < 0.8 ? '#3cdcff' : '#5aff78', rate: rnd(0.002, 0.08) }));
+function drawRack() {
+  const [x0, y0, x1, y1] = R.rack;
+  g.fillStyle = '#040506'; g.fillRect(x0, y0, x1 - x0, y1 - y0);
+  for (let row = 0; row < 20; row++) {
+    g.fillStyle = '#0c0f12'; g.fillRect(x0 + 6, y0 + 6 + row * 24, x1 - x0 - 12, 19);
+    for (let c = 0; c < 10; c++) {
+      const l = leds[row * 10 + c];
+      if (Math.random() < l.rate) l.on = !l.on;
+      if (!l.on) continue;
+      g.fillStyle = l.c; g.fillRect(x0 + 14 + c * 23, y0 + 12 + row * 24, 12, 6);
+    }
+  }
+}
+
+const bars = Array.from({ length: 24 }, () => rnd(20, 180));
+function drawAux(now) {
+  const [x0, y0, x1, y1] = R.aux;
+  g.fillStyle = '#080a0c'; g.fillRect(x0, y0, x1 - x0, y1 - y0);
+  g.fillStyle = '#6ecbff'; g.font = 'bold 22px Consolas, monospace'; g.textBaseline = 'middle'; g.fillText('UPLINK', x0 + 10, y0 + 22);
+  g.font = '14px Consolas, monospace'; g.fillStyle = '#5cff9a'; g.fillText((40 + Math.floor(20 * Math.sin(now / 900) + 20)) + ' Mb/s', x0 + 150, y0 + 22);
+  bars.forEach((b, i) => { bars[i] = Math.max(10, Math.min(190, b + rnd(-22, 22))); g.fillStyle = '#3cc8f0'; g.fillRect(x0 + 10 + i * 10, y1 - 14 - bars[i], 6, bars[i]); });
+}
+
+// ------------------------------------------------------------------ loop
+let last = { d: 0, slow: 0, log: 0 };
+function tick() {
+  const now = performance.now();
+  if (now - last.d > 70) { last.d = now; drawDisplay(now); }
+  if (now - last.log > 520) { last.log = now; logLine(); }
+  if (now - last.slow > 120) { last.slow = now; drawMon1(now); drawMon2(now); drawMon3(now); drawRack(); drawAux(now); }
+  requestAnimationFrame(tick);
+}
+g.fillStyle = '#000'; g.fillRect(0, 0, 1024, 1024);
+tick();
+
+window.addEventListener('message', (e) => {
+  const m = e.data || {};
+  if (m.type !== 'display') return;
+  disp = { mode: m.mode || 'idle', text: String(m.text || '').slice(0, 10), until: performance.now() + (m.ms || 0) };
+});
+</script>
+</body>
+</html>
