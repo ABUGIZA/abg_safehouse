@@ -1,5 +1,9 @@
 # abg_safehouse — بيت بقبو سري | Safehouse with a secret basement
 
+[![شاهد الشرح على يوتيوب | Watch the video](https://img.youtube.com/vi/wd7s87hCSsI/maxresdefault.jpg)](https://youtu.be/wd7s87hCSsI)
+
+**الشرح الكامل بالفيديو | Full video (English subtitles):** https://youtu.be/wd7s87hCSsI
+
 ماب FiveM: بيت كامل في Sandy Shores. داخله قبو سري مخفي:
 - **المصباح:** المصباح بجانب السرير يحرّك السرير فيظهر درج تحت الأرض.
 - **الباب السري:** تحت، في جدار البسطة، لوحة تنقلب فيظهر كيبورد ثلاثي الأبعاد. الرمز الصحيح يفتح باباً مخفياً في الجدار إلى الغرفة السرية.
